@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Disney Wonderland Parkour</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: linear-gradient(to bottom, #1a0033, #4d004d, #001a33);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        #gameContainer {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            background: transparent;
+        }
+        /* UI Elements */
+        #watermark {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 28px;
+            font-weight: bold;
+            color: rgba(255, 255, 255, 0.4);
+            letter-spacing: 3px;
+            font-family: 'Courier New', Courier, monospace;
+            pointer-events: none;
+            text-shadow: 0 0 10px rgba(255, 0, 255, 0.5);
+            z-index: 10;
+        }
+        #hud {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            color: #fff;
+            font-size: 18px;
+            font-weight: bold;
+            background: rgba(0, 0, 0, 0.4);
+            padding: 8px 15px;
+            border-radius: 20px;
+            border: 2px solid #ff00ff;
+            pointer-events: none;
+            z-index: 10;
+        }
+        /* Mobile Controls */
+        #controls {
+            position: absolute;
+            bottom: 30px;
+            left: 0;
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            padding: 0 30px;
+            z-index: 10;
+        }
+        .btn-group {
+            display: flex;
+            gap: 15px;
+        }
+        .control-btn {
+            width: 70px;
+            height: 70px;
+            background: rgba(255, 255, 255, 0.2);
+            border: 3px solid #ff00ff;
+            border-radius: 50%;
+            color: white;
+            font-size: 28px;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 0 15px rgba(255, 0, 255, 0.4);
+            backdrop-filter: blur(5px);
+            touch-action: manipulation;
+        }
+        .control-btn:active {
+            background: rgba(255, 0, 255, 0.6);
+            transform: scale(0.9);
+        }
+        #victoryScreen {
+            display: none;
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85);
+            color: #fff;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 20;
+            text-align: center;
+        }
+        #victoryScreen h1 {
+            font-size: 45px;
+            color: #ffcc00;
+            text-shadow: 0 0 20px #ffcc00;
+            margin-bottom: 10px;
+        }
+        #victoryScreen button {
+            padding: 12px 30px;
+            font-size: 18px;
+            background: #ff00ff;
+            border: none;
+            color: white;
+            border-radius: 25px;
+            cursor: pointer;
+            box-shadow: 0 0 15px #ff00ff;
+        }
+    </style>
+</head>
+<body>
+
+<div id="gameContainer">
+    <div id="watermark">ALEX GAMES</div>
+    <div id="hud">Level: <span id="levelDisplay">1</span>/7</div>
+    
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Mobile Touch Controls -->
+    <div id="controls">
+        <div class="btn-group">
+            <div class="control-btn" id="btnLeft">←</div>
+            <div class="control-btn" id="btnRight">→</div>
+        </div>
+        <div class="control-btn" id="btnJump">↑</div>
+    </div>
+
+    <!-- Victory Modal -->
+    <div id="victoryScreen">
+        <h1>✨ Congratulations! ✨</h1>
+        <p>You conquered the Disney Wonderland Parkour!</p>
+        <button onclick="resetGame()">Play Again</button>
+    </div>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const levelDisplay = document.getElementById('levelDisplay');
+const victoryScreen = document.getElementById('victoryScreen');
+
+// Set canvas sizing
+function resizeCanvas() {
+    canvas.width = canvas.parentElement.clientWidth;
+    canvas.height = canvas.parentElement.clientHeight;
+}
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+
+// Game Settings & Physics Variables
+const gravity = 0.4;
+const friction = 0.85;
+
+// Player Setup
+const player = {
+    x: 100,
+    y: 0,
+    width: 30,
+    height: 45,
+    vx: 0,
+    vy: 0,
+    speed: 5.5,
+    jumpForce: 11.5,
+    grounded: false,
+    squishX: 1,
+    squishY: 1,
+    angle: 0
+};
+
+// Controls tracking
+const keys = { left: false, right: false, up: false };
+
+// Dynamic Camera Setup
+const camera = { y: 0 };
+
+// Types of platforms in Wonderland
+const PLATFORM_TYPES = ['balloon', 'toilet', 'tire', 'cloud'];
+
+// Complete 7-Level Setup (Ascending high into Wonderland)
+let platforms = [];
+const TOTAL_LEVELS = 7;
+const LEVEL_HEIGHT = 700; // Vertical space allocation per level
+
+function generateLevelData() {
+    platforms = [];
+    
+    // Safety Base Ground
+    platforms.push({ x: 0, y: canvas.height - 40, width: 2000, height: 100, type: 'ground' });
+
+    // Procedural Wonderland obstacles reaching up 7 distinct tiers
+    let currentY = canvas.height - 140;
+    
+    for (let lvl = 1; lvl <= TOTAL_LEVELS; lvl++) {
+        let currentX = 150 + Math.random() * 100;
+        
+        // 5 to 6 thematic parkour objects per level tier
+        for (let i = 0; i < 6; i++) {
+            let pWidth = 80;
+            let pHeight = 25;
+            let type = PLATFORM_TYPES[Math.floor(Math.random() * PLATFORM_TYPES.length)];
+            
+            if (type === 'balloon') { pWidth = 65; pHeight = 65; }
+            if (type === 'toilet') { pWidth = 85; pHeight = 35; }
+            if (type === 'tire') { pWidth = 70; pHeight = 30; }
+
+            platforms.push({
+                x: currentX,
+                y: currentY,
+                width: pWidth,
+                height: pHeight,
+                type: type,
+                level: lvl,
+                bounce: type === 'balloon' ? 1.2 : (type === 'tire' ? 1.4 : 1.0),
+                // Subtle breathing animation factor
+                animOffset: Math.random() * Math.PI * 2
+            });
+
+            // Moderate spacing logic to prevent unfair dead-ends
+            let dir = Math.random() > 0.5 ? 1 : -1;
+            currentX += dir * (130 + Math.random() * 110);
+            
+            // Keep obstacles loosely bounded within game window columns
+            if (currentX < 40) currentX = 80 + Math.random() * 50;
+            if (currentX > canvas.width - 120) currentX = canvas.width - 200 - Math.random() * 50;
+            
+            currentY -= 115; 
+        }
+    }
+
+    // Top Goal Object (The Disney Crown)
+    platforms.push({
+        x: canvas.width / 2 - 50,
+        y: currentY - 50,
+        width: 90,
+        height: 50,
+        type: 'crown',
+        level: 7
+    });
+}
+
+// Keyboard Input Event Listeners
+window.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
+    if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === ' ') keys.up = true;
+});
+window.addEventListener('keyup', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
+    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+    if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === ' ') keys.up = false;
+});
+
+// Mobile Touch Control Events
+function setupMobileControls() {
+    const bindBtn = (id, action) => {
+        const btn = document.getElementById(id);
+        btn.addEventListener('touchstart', (e) => { e.preventDefault(); keys[action] = true; }, {passive: false});
+        btn.addEventListener('touchend', (e) => { e.preventDefault(); keys[action] = false; }, {passive: false});
+    };
+    bindBtn('btnLeft', 'left');
+    bindBtn('btnRight', 'right');
+    bindBtn('btnJump', 'up');
+}
+setupMobileControls();
+
+function resetGame() {
+    victoryScreen.style.display = 'none';
+    player.x = 100;
+    player.y = canvas.height - 150;
+    player.vx = 0;
+    player.vy = 0;
+    camera.y = 0;
+    generateLevelData();
+}
+
+// Background decorative particle elements 
+let particles = [];
+for(let i=0; i<60; i++) {
+    particles.push({
+        x: Math.random() * 800,
+        y: Math.random() * 3000,
+        size: Math.random() * 3 + 1,
+        speed: Math.random() * 0.5 + 0.2
+    });
+}
+
+let animationTime = 0;
+
+// Main Game Loop Engine
+function update() {
+    animationTime += 0.04;
+
+    // Movement Physics
+    if (keys.left) player.vx = -player.speed;
+    else if (keys.right) player.vx = player.speed;
+    else player.vx *= friction;
+
+    player.vy += gravity;
+    player.x += player.vx;
+    player.y += player.vy;
+
+    // Screen Boundary Restrictions
+    if (player.x < 0) player.x = 0;
+    if (player.x + player.width > canvas.width) player.x = canvas.width - player.width;
+
+    // Reset fallback condition if player slips right to the bottom
+    if (player.y > canvas.height) {
+        player.x = 100;
+        player.y = canvas.height - 150;
+        player.vx = 0; player.vy = 0;
+    }
+
+    // Dynamic Camera tracking based on ascending player position
+    let targetCameraY = player.y - canvas.height * 0.6;
+    camera.y += (targetCameraY - camera.y) * 0.1; 
+
+    // Smooth animation stretch and squeeze effects
+    if (!player.grounded) {
+        player.squishX += (0.9 - player.squishX) * 0.1;
+        player.squishY += (1.1 - player.squishY) * 0.1;
+        if(player.vx !== 0) player.angle += (player.vx > 0 ? 0.05 : -0.05);
+    } else {
+        player.squishX += (1.0 - player.squishX) * 0.2;
+        player.squishY += (1.0 - player.squishY) * 0.2;
+        player.angle *= 0.8;
+    }
+
+    player.grounded = false;
+    let highestLevelReached = 1;
+
+    // Collision Detection Handling
+    platforms.forEach(p => {
+        // Track active Tier Zone display tracking
+        if (player.y < p.y && p.level > highestLevelReached) {
+            highestLevelReached = p.level;
+        }
+
+        // Bounding box logic
+        if (player.x + player.width > p.x &&
+            player.x < p.x + p.width &&
+            player.y + player.height > p.y &&
+            player.y + player.height - player.vy <= p.y + 12) {
+            
+            if (player.vy > 0) { // Landing action
+                if (p.type === 'crown') {
+                    victoryScreen.style.display = 'flex';
+                    return;
+                }
+                
+                player.grounded = true;
+                player.y = p.y - player.height;
+                
+                // Elastic jump variables tailored per customized environment model
+                if (keys.up) {
+                    player.vy = -player.jumpForce * (p.bounce || 1.0);
+                    player.squishX = 0.7; // Exaggerated jump animations
+                    player.squishY = 1.4;
+                } else {
+                    player.vy = 0;
+                }
+            }
+        }
+    });
+
+    levelDisplay.textContent = Math.min(highestLevelReached, TOTAL_LEVELS);
+
+    if (keys.up && player.grounded) {
+        player.vy = -player.jumpForce;
+        player.grounded = false;
+    }
+
+    render();
+    requestAnimationFrame(update);
+}
+
+// Drawing Routine
+function render() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    ctx.save();
+    ctx.translate(0, -camera.y);
+
+    // Draw Wonderland Stars Background
+    ctx.fillStyle = "rgba(255, 255, 255, 0.6)";
+    particles.forEach(p => {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+    });
+
+    // Render Parkour Objects
+    platforms.forEach(p => {
+        ctx.save();
+        
+        // Gentle rhythmic animation sway 
+        let dynamicSway = Math.sin(animationTime + p.animOffset) * 4;
+
+        if (p.type === 'ground') {
+            ctx.fillStyle = '#4a0e4e';
+            ctx.fillRect(p.x, p.y, p.width, p.height);
+            ctx.strokeStyle = '#ff00ff';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(p.x, p.y, p.width, p.height);
+        } 
+        else if (p.type === 'balloon') {
+            // Neon Pink Floating Balloon Asset Design
+            ctx.translate(p.x + p.width/2, p.y + p.height/2 + dynamicSway);
+            ctx.fillStyle = '#ff3385';
+            ctx.beginPath();
+            ctx.arc(0, -5, p.width/2, 0, Math.PI * 2);
+            ctx.fill();
+            // Balloon string line
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(0, p.height/2 - 5); ctx.lineTo(0, p.height/2 + 15); ctx.stroke();
+        } 
+        else if (p.type === 'toilet') {
+            // Quirky Pastel Blue Toilet Sheet Asset Design
+            ctx.translate(p.x, p.y + dynamicSway * 0.5);
+            ctx.fillStyle = '#e6ffff';
+            // Lid outer rim
+            ctx.beginPath();
+            ctx.ellipse(p.width/2, p.height/2, p.width/2, p.height/2, 0, 0, Math.PI * 2);
+            ctx.fill();
+            // Hole center cut out 
+            ctx.fillStyle = '#330033';
+            ctx.beginPath();
+            ctx.ellipse(p.width/2, p.height/2, p.width/3, p.height/3, 0, 0, Math.PI * 2);
+            ctx.fill();
+        } 
+        else if (p.type === 'tire') {
+            // Neon Cyan Wonderland Tire Asset Design
+            ctx.translate(p.x, p.y + dynamicSway * 0.3);
+            ctx.fillStyle = '#00ffff';
+            ctx.beginPath();
+            ctx.roundRect(0, 0, p.width, p.height, 10);
+            ctx.fill();
+            // Inner tire rims
+            ctx.strokeStyle = '#111';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(8, 5, p.width - 16, p.height - 10);
+        } 
+        else if (p.type === 'cloud') {
+            // Dreamy wonderland cloud platform
+            ctx.translate(p.x, p.y + dynamicSway);
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(20, 15, 20, 0, Math.PI*2);
+            ctx.arc(45, 10, 25, 0, Math.PI*2);
+            ctx.arc(70, 15, 20, 0, Math.PI*2);
+            ctx.closePath();
+            ctx.fill();
+        }
+        else if (p.type === 'crown') {
+            // Golden Crown Goal End-Post Target Design
+            ctx.translate(p.x, p.y + Math.sin(animationTime * 2) * 5);
+            ctx.fillStyle = '#ffcc00';
+            ctx.beginPath();
+            ctx.moveTo(0, p.height);
+            ctx.lineTo(0, 10);
+            ctx.lineTo(p.width * 0.25, p.height * 0.4);
+            ctx.lineTo(p.width * 0.5, 0);
+            ctx.lineTo(p.width * 0.75, p.height * 0.4);
+            ctx.lineTo(p.width, 10);
+            ctx.lineTo(p.width, p.height);
+            ctx.closePath();
+            ctx.fill();
+            // Crown Jewel details
+            ctx.fillStyle = '#ff00ff';
+            ctx.beginPath(); ctx.arc(p.width*0.5, 5, 5, 0, Math.PI*2); ctx.fill();
+        }
+        
+        ctx.restore();
+    });
+
+    // Draw Cute Player Character (Animated Soft Cube Mascot)
+    ctx.save();
+    ctx.translate(player.x + player.width / 2, player.y + player.height / 2);
+    ctx.rotate(player.angle);
+    ctx.scale(player.squishX, player.squishY);
+
+    // Character Base Body
+    ctx.fillStyle = '#ff00ff';
+    ctx.beginPath();
+    ctx.roundRect(-player.width / 2, -player.height / 2, player.width, player.height, 8);
+    ctx.fill();
+
+    // Cute Bright Eyes Look Expression Face
+    ctx.fillStyle = '#ffffff';
+    let eyeDir = keys.right ? 3 : (keys.left ? -3 : 0);
+    ctx.beginPath();
+    ctx.arc(-6 + eyeDir, -8, 5, 0, Math.PI * 2);
+    ctx.arc(6 + eyeDir, -8, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#000000';
+    ctx.beginPath();
+    ctx.arc(-6 + eyeDir * 1.3, -8, 2.5, 0, Math.PI * 2);
+    ctx.arc(6 + eyeDir * 1.3, -8, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rosy Disney Blush Cheeks
+    ctx.fillStyle = 'rgba(255, 102, 178, 0.7)';
+    ctx.beginPath(); ctx.arc(-10 + eyeDir, -2, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(10 + eyeDir, -2, 3, 0, Math.PI * 2); ctx.fill();
+
+    ctx.restore();
+    ctx.restore();
+}
+
+// Execution initialization triggered on structural entry
+resetGame();
+update();
+</script>
+
+</body>
+</html>
